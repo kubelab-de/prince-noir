@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
     <title>LE PRINCE NOIR — Boulevard Périphérique 1989</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
@@ -69,6 +72,33 @@
 
     <!-- Required attribution when Google Photorealistic 3D Tiles are active -->
     <div id="google-attribution" class="google-attrib hidden">Imagery © Google · Map Tiles API</div>
+
+    <!-- Mobile Touch & Tilt Racing Controls (auto-shown on touch devices during gameplay) -->
+    <div id="mobile-controls" class="mobile-controls hidden">
+      <div class="mob-topbar">
+        <button id="mob-tilt-toggle" type="button" class="mob-pill active">TILT ON</button>
+        <button id="mob-mute" type="button" class="mob-pill">AUDIO</button>
+        <button id="mob-vhs" type="button" class="mob-pill">VHS</button>
+        <button id="mob-reset" type="button" class="mob-pill">↻</button>
+      </div>
+      <div id="mob-tilt-bar" class="mob-tilt-bar hidden" aria-hidden="true">
+        <div class="mob-tilt-center"></div>
+        <div id="mob-tilt-dot" class="mob-tilt-dot"></div>
+      </div>
+
+      <div class="mob-left-cluster">
+        <button id="mob-brake" type="button" class="mob-pedal mob-brake">BRAKE</button>
+        <div id="mob-steer-pad" class="mob-steer-pad hidden">
+          <button id="mob-left" type="button" class="mob-steer-btn" aria-label="Steer Left">◀</button>
+          <button id="mob-right" type="button" class="mob-steer-btn" aria-label="Steer Right">▶</button>
+        </div>
+      </div>
+
+      <div class="mob-right-cluster">
+        <button id="mob-tuck" type="button" class="mob-tuck-btn">AERO TUCK</button>
+        <button id="mob-gas" type="button" class="mob-pedal mob-gas">GAS</button>
+      </div>
+    </div>
 
     <!-- Start / Title Screen -->
     <div id="screen-start" class="overlay-screen">
@@ -163,6 +193,9 @@
           <div><kbd>Space</kbd> / <kbd>Shift</kbd> Aero Tuck</div>
           <div><kbd>M</kbd> Engine Audio</div>
           <div><kbd>R</kbd> Restart Run</div>
+        </div>
+        <div class="mobile-hint">
+          📱 Mobile: <strong>Tilt device</strong> to lean &amp; steer · Touch <strong>GAS / BRAKE / TUCK</strong>
         </div>
 
         <button id="btn-start" class="btn-primary">IGNITE &amp; RIDE</button>

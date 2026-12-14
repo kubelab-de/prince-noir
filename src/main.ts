@@ -8,6 +8,7 @@ import { TrafficManager } from './traffic';
 import { BikeAudio } from './audio';
 import { GameHud } from './hud';
 import { Google3DTilesManager } from './googleTiles';
+import { MobileControls } from './mobileControls';
 
 type GameState = 'menu' | 'playing' | 'finished';
 const GMAPS_KEY_STORAGE = 'paris_gmaps_api_key';
@@ -40,6 +41,7 @@ async function bootstrap(): Promise<void> {
   // Bike-frame camera rig
   const bikeRig = new THREE.Group();
   const bikeRollGroup = new THREE.Group();
+  bikeRollGroup.rotation.order = 'YXZ';
   bikeRig.add(bikeRollGroup);
   bikeRollGroup.add(camera);
   scene.add(bikeRig);
@@ -143,8 +145,38 @@ async function bootstrap(): Promise<void> {
   const startBtn = document.getElementById('btn-start')!;
   const restartBtn = document.getElementById('btn-restart')!;
 
+  function toggleMute(): void {
+    const muted = audio.toggleMute();
+    hud.showToast(muted ? 'AUDIO MUTED' : 'ENGINE AUDIO ON', 1.0);
+  }
+
+  function toggleVhs(): void {
+    const vhs = document.getElementById('vhs-overlay')!;
+    const on = vhs.classList.toggle('hidden') === false;
+    canvas.style.filter = on ? 'contrast(1.12) saturate(0.82) sepia(0.16)' : '';
+    hud.showToast(on ? '1989 VHS TANK-CAM ON' : 'CLEAN HD VIEW', 1.1);
+  }
+
+  const mobileControls = new MobileControls({
+    onMute: toggleMute,
+    onVhs: toggleVhs,
+    onReset: () => startRun(),
+    onToast: (msg, dur) => hud.showToast(msg, dur),
+    onUnlockAudio: () => audio.unlock(),
+  });
+
+  // Ensure any tap/touch during gameplay wakes up a suspended mobile AudioContext
+  window.addEventListener(
+    'touchstart',
+    () => {
+      if (state === 'playing') audio.unlock();
+    },
+    { passive: true },
+  );
+
   function startRun(): void {
     audio.init();
+    mobileControls.requestTiltFromGesture();
     traffic.setDensity(trafficSelect.value as TrafficDensity);
     physics.reset();
     physics.s = START_S;
@@ -154,6 +186,7 @@ async function bootstrap(): Promise<void> {
     crashes = 0;
     state = 'playing';
     hud.showPlaying();
+    mobileControls.setPlaying(true);
     hud.showToast('GAZ! · PÉRIPHÉRIQUE INTÉRIEUR', 1.6);
   }
 
@@ -179,14 +212,10 @@ async function bootstrap(): Promise<void> {
       if (state === 'playing') e.preventDefault();
     }
     if (e.code === 'KeyM') {
-      const muted = audio.toggleMute();
-      hud.showToast(muted ? 'AUDIO MUTED' : 'ENGINE AUDIO ON', 1.0);
+      toggleMute();
     }
     if (e.code === 'KeyV') {
-      const vhs = document.getElementById('vhs-overlay')!;
-      const on = vhs.classList.toggle('hidden') === false;
-      canvas.style.filter = on ? 'contrast(1.12) saturate(0.82) sepia(0.16)' : '';
-      hud.showToast(on ? '1989 VHS TANK-CAM ON' : 'CLEAN HD VIEW', 1.1);
+      toggleVhs();
     }
     if (e.code === 'KeyQ' && googleTiles.active) {
       const h = googleTiles.nudgeHeight(-1.0);
@@ -248,6 +277,7 @@ async function bootstrap(): Promise<void> {
         traffic.reset(physics.s);
       }
       physics.lateral = -1.75;
+      physics.headingOffset = 0;
       physics.speed = 26;
       physics.rpm = 4800;
       physics.gear = 3;
@@ -261,7 +291,8 @@ async function bootstrap(): Promise<void> {
       elapsedSec += dt;
       spline.getFrameAt(physics.s, frame);
 
-      physics.update(dt, input, frame.curvature);
+      const effectiveInput = mobileControls.applyToInput(input);
+      physics.update(dt, effectiveInput, frame.curvature);
       spline.getFrameAt(physics.s, frame);
 
       const tRes = traffic.update(
@@ -284,13 +315,17 @@ async function bootstrap(): Promise<void> {
         hud.showToast(`INTERFILE · ${Math.round(physics.speedKmh)} KM/H`, 0.95);
       }
 
-      audio.update(
-        physics.rpm,
-        physics.speedKmh,
-        input.throttle ? 1 : 0,
-        physics.tuckAmount,
-        frame.tunnel
-      );
+      audio.update(dt, {
+        rpm: physics.rpm,
+        speedKmh: physics.speedKmh,
+        throttle: effectiveInput.throttle ? 1 : 0,
+        tuck: physics.tuckAmount,
+        inTunnel: frame.tunnel,
+        onBridge: frame.bridge,
+        upshiftEvent: physics.justUpshifted,
+        downshiftEvent: physics.justDownshifted,
+        revLimiter: physics.onRevLimiter,
+      });
 
       hud.update(
         dt,
@@ -310,6 +345,7 @@ async function bootstrap(): Promise<void> {
 
       if (physics.s >= FINISH_S) {
         state = 'finished';
+        mobileControls.setPlaying(false);
         hud.showFinish(
           elapsedSec,
           FINISH_S - START_S,
@@ -323,7 +359,17 @@ async function bootstrap(): Promise<void> {
       physics.speed = Math.max(0, physics.speed - 14 * dt);
       physics.s = Math.min(spline.totalLength - 5, physics.s + physics.speed * dt);
       spline.getFrameAt(physics.s, frame);
-      audio.update(1300, physics.speedKmh, 0, 0, frame.tunnel);
+      audio.update(dt, {
+        rpm: 1320,
+        speedKmh: physics.speedKmh,
+        throttle: 0,
+        tuck: 0,
+        inTunnel: frame.tunnel,
+        onBridge: frame.bridge,
+        upshiftEvent: false,
+        downshiftEvent: false,
+        revLimiter: false,
+      });
     }
 
     // --- Position First-Person Motorcycle Camera & Cockpit on Real OSM Spline ---
@@ -344,12 +390,14 @@ async function bootstrap(): Promise<void> {
     lookTarget.copy(bikeRig.position).addScaledVector(frame.tangent, -30);
     bikeRig.lookAt(lookTarget);
 
-    // Apply motorcycle roll (lean into turn) + pitch (wheelie/dive)
+    // Apply true bike yaw (heading relative to road), lean roll, and fork pitch
+    bikeRollGroup.rotation.y = -physics.headingOffset;
     bikeRollGroup.rotation.z = -physics.leanAngle;
     bikeRollGroup.rotation.x = physics.pitchAngle;
 
-    // Dynamic high-speed FOV tunnel vision (63 deg -> 90 deg at 295 km/h!)
-    const targetFov = 63 + speedNorm * speedNorm * 26 + physics.tuckAmount * 3.5;
+    // Dynamic high-speed FOV tunnel vision (slightly wider base on narrow portrait phones)
+    const portraitBoost = window.innerHeight > window.innerWidth ? 11 : 0;
+    const targetFov = 63 + portraitBoost + speedNorm * speedNorm * 26 + physics.tuckAmount * 3.5;
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
     camera.updateProjectionMatrix();
 

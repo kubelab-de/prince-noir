@@ -12,6 +12,8 @@ export interface BikeInput {
   left: boolean;
   right: boolean;
   tuck: boolean;
+  /** Optional analog steering axis (-1 left .. +1 right), e.g. from mobile tilt steering */
+  steerAxis?: number;
 }
 
 export class BikePhysics {
@@ -20,6 +22,8 @@ export class BikePhysics {
   // Lateral offset from carriageway center (-7.8m left barrier .. +7.8m right barrier)
   public lateral = 0.0;
   public lateralVel = 0;
+  // True free-heading yaw angle relative to road tangent (radians: + = angled right, - = angled left)
+  public headingOffset = 0;
 
   // Longitudinal speed in m/s (1 m/s = 3.6 km/h)
   public speed = 0;
@@ -32,21 +36,25 @@ export class BikePhysics {
   public tuckAmount = 0;     // 0..1 smooth aero tuck
   public steerSmooth = 0;    // -1..1
 
-  // Crash / recovery timer
+  // Crash / recovery timer & quickshifter telemetry events
   public crashTimer = 0;
   public invulnTimer = 0;
   public topSpeedKmh = 0;
+  public justUpshifted = false;
+  public justDownshifted = false;
+  public onRevLimiter = false;
 
   // Road usable half-width inside barriers (4 lanes = 14m, shoulders = 15.6m total -> ±6.9m bike center)
   public readonly maxLateral = 6.85;
 
-  // Authentic 1989 Suzuki GSX-R 1100 (GV73A, 1127cc, 145ch) 5-speed gearbox ceilings (km/h at 11,000 RPM)
-  private readonly gearTopKmh = [122, 174, 222, 266, 304];
+  // Close-ratio 6-speed quickshifter gearbox ceilings (km/h at 11,400 RPM redline)
+  private readonly gearTopKmh = [118, 162, 202, 240, 274, 304];
 
   public reset(): void {
     this.s = 25;
     this.lateral = -1.75; // Start in fast left-middle lane (lane 2)
     this.lateralVel = 0;
+    this.headingOffset = 0;
     this.speed = 28; // Rolling start at ~100 km/h on the Périphérique!
     this.gear = 1;
     this.rpm = 7200;
@@ -57,6 +65,9 @@ export class BikePhysics {
     this.crashTimer = 0;
     this.invulnTimer = 0;
     this.topSpeedKmh = 0;
+    this.justUpshifted = false;
+    this.justDownshifted = false;
+    this.onRevLimiter = false;
   }
 
   public get speedKmh(): number {
@@ -66,6 +77,7 @@ export class BikePhysics {
   public triggerCrash(pushDir: number): void {
     this.speed = Math.max(14, this.speed * 0.38);
     this.lateralVel = pushDir * 3.5;
+    this.headingOffset = pushDir * 0.08;
     this.crashTimer = 0.85;
     this.invulnTimer = 2.0;
   }
@@ -101,60 +113,88 @@ export class BikePhysics {
 
     this.speed = Math.max(0, Math.min(83.5, this.speed + accel * dt));
 
-    // --- 5-Speed Gearbox & RPM ---
+    // --- 6-Speed Quickshifter Gearbox & RPM ---
+    this.justUpshifted = false;
+    this.justDownshifted = false;
+    const prevGear = this.gear;
     const curKmh = this.speed * 3.6;
-    while (this.gear < 5 && curKmh > this.gearTopKmh[this.gear - 1] * 0.96) {
+    while (this.gear < 6 && curKmh > this.gearTopKmh[this.gear - 1] * 0.96) {
       this.gear++;
     }
     while (this.gear > 1 && curKmh < this.gearTopKmh[this.gear - 2] * 0.72) {
       this.gear--;
     }
 
+    if (this.gear > prevGear) this.justUpshifted = true;
+    else if (this.gear < prevGear) this.justDownshifted = true;
+
     const gearCeil = this.gearTopKmh[this.gear - 1];
     const targetRpm = Math.max(
-      1250,
-      Math.min(11500, (curKmh / gearCeil) * 11000 + (throttleVal ? 280 : -150))
+      1280,
+      Math.min(11600, (curKmh / gearCeil) * 11400 + (throttleVal ? 260 : -180))
     );
-    this.rpm += (targetRpm - this.rpm) * Math.min(1, dt * 11);
+    this.rpm += (targetRpm - this.rpm) * Math.min(1, dt * (this.justUpshifted ? 24 : 13));
+    this.onRevLimiter = this.rpm > 11250;
 
-    // --- Steering & Lean Dynamics ---
-    const rawSteer = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-    this.steerSmooth += (rawSteer - this.steerSmooth) * Math.min(1, dt * 9.5);
+    // --- True Free-Heading Motorcycle Steering (ZERO road-following / autosteering!) ---
+    const digitalSteer = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    const analogSteer = Math.max(-1, Math.min(1, input.steerAxis ?? 0));
+    const rawSteer = digitalSteer !== 0 ? digitalSteer : analogSteer;
+    this.steerSmooth += (rawSteer - this.steerSmooth) * Math.min(1, dt * 10.5);
 
-    // Speed-responsive lateral agility (planted at 250 km/h, nimble enough to split lanes!)
-    const speedFactor = Math.min(1, this.speed / 16);
-    const lateralAuthority = (6.8 + Math.min(6.2, this.speed * 0.095)) * speedFactor;
+    const speedFactor = Math.min(1, this.speed / 10);
+    const speedNorm = Math.min(1, this.speed / 80);
 
-    // Gentle centrifugal pull in real OSM curves so corners feel genuinely physical!
-    // curvature > 0 = road curves right -> centrifugal pushes bike left (-lateral)
-    const centrifugal = -roadCurvature * this.speed * this.speed * 0.12;
-    const targetLatVel = this.steerSmooth * lateralAuthority + centrifugal;
-    this.lateralVel += (targetLatVel - this.lateralVel) * Math.min(1, dt * 7.5);
+    // Bike's real world yaw rate from player lean/steering (+ = turning right, - = turning left)
+    // Tuned so 98% of Périphérique curves can be carved at 250 km/h when actively leaning,
+    // while tightest 95m bends demand braking & heavy lean — and hands-off goes STRAIGHT!
+    const maxTurnRate = (0.92 - speedNorm * 0.28) * speedFactor;
+    const bikeYawRate = this.steerSmooth * maxTurnRate;
+
+    // Advance along OSM road using the bike's true world velocity vector (cos/sin of headingOffset)
+    const ds = this.speed * Math.cos(this.headingOffset) * dt;
+    this.lateralVel = this.speed * Math.sin(this.headingOffset);
     this.lateral += this.lateralVel * dt;
 
-    // Clamp to Jersey barriers / guardrails with scrape feedback
+    // Road bends beneath the bike without dragging the bike's heading!
+    // In TrackSpline, roadCurvature < 0 when road curves RIGHT, > 0 when road curves LEFT.
+    // So when bikeYawRate == 0 on a right-hand bend (roadCurvature < 0), headingOffset becomes
+    // negative (bike keeps going straight -> heads toward the outside left concrete barrier!).
+    const roadYawDelta = ds * roadCurvature;
+    this.headingOffset += bikeYawRate * dt + roadYawDelta;
+
+    // Prevent turning backwards against motorway traffic (max ±34° relative to road)
+    const maxHeading = 0.59;
+    if (this.headingOffset < -maxHeading) this.headingOffset = -maxHeading;
+    if (this.headingOffset > maxHeading) this.headingOffset = maxHeading;
+
+    // Guardrail / Jersey barrier scrape & glancing deflection (prevents getting wedged in walls)
     if (this.lateral < -this.maxLateral) {
       this.lateral = -this.maxLateral;
-      this.lateralVel = Math.max(0, this.lateralVel * -0.25);
-      this.speed *= 1 - 0.65 * dt; // scraping barrier scrubs speed
+      if (this.headingOffset < 0) {
+        this.headingOffset = Math.max(0.025, -this.headingOffset * 0.22);
+      }
+      this.speed *= 1 - 0.75 * dt;
     } else if (this.lateral > this.maxLateral) {
       this.lateral = this.maxLateral;
-      this.lateralVel = Math.min(0, this.lateralVel * -0.25);
-      this.speed *= 1 - 0.65 * dt;
+      if (this.headingOffset > 0) {
+        this.headingOffset = Math.min(-0.025, -this.headingOffset * 0.22);
+      }
+      this.speed *= 1 - 0.75 * dt;
     }
 
-    // Roll/lean strictly driven by player steering (zero uncommanded wobble on straights or road bends!)
+    // Roll/lean strictly driven by player steering (zero uncommanded wobble!)
     const targetLean = Math.max(
-      -0.52,
-      Math.min(0.52, this.steerSmooth * 0.44 * speedFactor)
+      -0.54,
+      Math.min(0.54, this.steerSmooth * 0.46 * speedFactor)
     );
-    this.leanAngle += (targetLean - this.leanAngle) * Math.min(1, dt * 8.5);
+    this.leanAngle += (targetLean - this.leanAngle) * Math.min(1, dt * 9.0);
 
     // Pitch: front fork extends slightly on hard acceleration, dives on braking
     const targetPitch = Math.max(-0.075, Math.min(0.055, accel * 0.0045));
     this.pitchAngle += (targetPitch - this.pitchAngle) * Math.min(1, dt * 9.0);
 
     // Advance along OSM track
-    this.s += this.speed * dt;
+    this.s += Math.max(0, ds);
   }
 }
