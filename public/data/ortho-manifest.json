@@ -1,0 +1,16 @@
+{
+  "source": "Esri World Imagery",
+  "zoom": 14,
+  "xMin": 8293,
+  "xMax": 8302,
+  "yMin": 5632,
+  "yMax": 5640,
+  "cols": 10,
+  "rows": 9,
+  "enu": {
+    "minX": -8478.64,
+    "maxX": 7614.61,
+    "minZ": -7335.87,
+    "maxZ": 7147.8
+  }
+}

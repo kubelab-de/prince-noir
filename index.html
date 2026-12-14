@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LE PRINCE NOIR — Boulevard Périphérique 1989</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="game-canvas"></canvas>
+    <canvas id="cockpit-canvas"></canvas>
+    <div id="vhs-overlay" class="hidden">
+      <div class="vhs-rec">● REC &nbsp; 1989 · PÉRIPHÉRIQUE</div>
+    </div>
+
+    <!-- Top-Left: Live OSM Périphérique Minimap -->
+    <div id="hud-minimap" class="hud-panel hidden">
+      <div class="hud-label">PÉRIPHÉRIQUE INTÉRIEUR · OSM</div>
+      <canvas id="minimap-canvas" width="210" height="240"></canvas>
+      <div id="hud-location" class="hud-location">PORTE DE VINCENNES</div>
+    </div>
+
+    <!-- Top-Right: Telemetry & Black Prince Pace -->
+    <div id="hud-telemetry" class="hud-panel hidden">
+      <div class="telemetry-row">
+        <span class="t-label">TIME</span>
+        <span id="hud-time" class="t-value mono">00:00.0</span>
+      </div>
+      <div class="telemetry-row">
+        <span class="t-label">AVG SPEED</span>
+        <span id="hud-avg" class="t-value mono">0 km/h</span>
+      </div>
+      <div class="telemetry-row">
+        <span class="t-label">VS PRINCE NOIR (190)</span>
+        <span id="hud-delta" class="t-value mono delta-neutral">+0.0s</span>
+      </div>
+      <div class="telemetry-row">
+        <span class="t-label">REMAINING</span>
+        <span id="hud-dist" class="t-value mono">6.50 km</span>
+      </div>
+      <div class="telemetry-row">
+        <span class="t-label">PERF</span>
+        <span id="hud-fps" class="t-value mono">-- FPS</span>
+      </div>
+      <div id="hud-tunnel-badge" class="badge-tunnel hidden">TUNNEL</div>
+    </div>
+
+    <!-- Center: Near-miss / status notifications -->
+    <div id="hud-toast" class="hud-toast hidden"></div>
+
+    <!-- Bottom-Right: Compact Speed / Gear / Controls hint -->
+    <div id="hud-speedbox" class="hud-panel hidden">
+      <div class="speed-main">
+        <span id="hud-speed" class="speed-num mono">0</span>
+        <span class="speed-unit">KM/H</span>
+      </div>
+      <div class="speed-sub">
+        <span>GEAR <strong id="hud-gear" class="mono">1</strong></span>
+        <span>CLOSE <strong id="hud-nearmiss" class="mono">0</strong></span>
+        <span id="hud-tuck-ind" class="tuck-ind">TUCK</span>
+      </div>
+      <div class="controls-mini">
+        W/↑ Gas · S/↓ Brake · A/D Steer · Space Tuck · V 1989 VHS · M Mute · R Reset
+      </div>
+    </div>
+
+    <!-- Damage / Crash vignette -->
+    <div id="vignette-overlay"></div>
+
+    <!-- Required attribution when Google Photorealistic 3D Tiles are active -->
+    <div id="google-attribution" class="google-attrib hidden">Imagery © Google · Map Tiles API</div>
+
+    <!-- Start / Title Screen -->
+    <div id="screen-start" class="overlay-screen">
+      <div class="title-card">
+        <div class="eyebrow">PARIS · BOULEVARD PÉRIPHÉRIQUE · 1989</div>
+        <h1>LE PRINCE NOIR</h1>
+        <p class="subtitle">
+          The complete <strong>35 km Boulevard Périphérique Intérieur</strong> clockwise loop on real
+          <strong>OpenStreetMap</strong> data — from <strong>Porte de Vincennes</strong> across
+          <strong>Pont Amont</strong> &amp; <strong>Pont Aval</strong>, through all 37 Portes and
+          tunnels, racing Le Prince Noir's 1989 <strong>11:04</strong> record.
+        </p>
+
+        <div class="spec-grid">
+          <div class="spec-item">
+            <span class="spec-k">MACHINE</span>
+            <span class="spec-v">
+              <a class="inline-link" href="https://fr.wikipedia.org/wiki/Suzuki_GSX-R#GSX-R_1100" target="_blank" rel="noopener noreferrer">
+                Suzuki GSX-R 1100 · 1127 cm³ · 145 ch
+              </a>
+            </span>
+          </div>
+          <div class="spec-item">
+            <span class="spec-k">WORLD DATA</span>
+            <span class="spec-v" id="start-osm-stats">OpenStreetMap Real Spline + Buildings</span>
+          </div>
+          <div class="spec-item">
+            <span class="spec-k">TARGET PACE</span>
+            <span class="spec-v">190 km/h Avg (1989 Record · 11:04)</span>
+          </div>
+          <div class="spec-item">
+            <span class="spec-k">TRAFFIC</span>
+            <span class="spec-v">
+              <select id="traffic-select">
+                <option value="light">Light (Early Morning)</option>
+                <option value="medium" selected>Medium (1989 Rush)</option>
+                <option value="heavy">Heavy (Périphérique Jam)</option>
+              </select>
+            </span>
+          </div>
+        </div>
+
+        <div class="story-links">
+          <a
+            class="story-link"
+            href="https://www.youtube.com/watch?v=bIXFsnB62To"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            ▶ Watch the 1989 Footage (YouTube)
+          </a>
+          <a
+            class="story-link"
+            href="https://fr.wikipedia.org/wiki/Prince_noir_(motard)"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            📖 The Black Prince Story (Wikipedia)
+          </a>
+          <a
+            class="story-link"
+            href="https://en.wikipedia.org/wiki/Boulevard_P%C3%A9riph%C3%A9rique#In_popular_culture"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            📖 Périphérique Legend (Wikipedia EN)
+          </a>
+        </div>
+
+        <div class="gtiles-box">
+          <div class="gtiles-head">
+            <span class="spec-k">GOOGLE PHOTOREALISTIC 3D TILES (REAL PARIS)</span>
+            <span id="gtiles-status" class="gtiles-status">Offline OSM + Satellite Mode</span>
+          </div>
+          <div class="gtiles-row">
+            <input
+              id="gtiles-key"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Paste Google Maps Platform API key (Map Tiles API enabled)"
+            />
+            <button id="btn-gtiles-apply" type="button" class="btn-secondary">ENABLE</button>
+            <button id="btn-gtiles-clear" type="button" class="btn-ghost">OSM</button>
+          </div>
+        </div>
+
+        <div class="controls-box">
+          <div><kbd>W</kbd> / <kbd>↑</kbd> Throttle</div>
+          <div><kbd>S</kbd> / <kbd>↓</kbd> Brake</div>
+          <div><kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd> Lean &amp; Steer</div>
+          <div><kbd>Space</kbd> / <kbd>Shift</kbd> Aero Tuck</div>
+          <div><kbd>M</kbd> Engine Audio</div>
+          <div><kbd>R</kbd> Restart Run</div>
+        </div>
+
+        <button id="btn-start" class="btn-primary">IGNITE &amp; RIDE</button>
+      </div>
+    </div>
+
+    <!-- Finish Screen -->
+    <div id="screen-finish" class="overlay-screen hidden">
+      <div class="title-card">
+        <div class="eyebrow">FULL 35 KM LAP COMPLETE · PORTE DE VINCENNES</div>
+        <h2 id="finish-headline">RUN COMPLETE</h2>
+        <div class="finish-stats">
+          <div class="f-stat">
+            <span class="spec-k">ELAPSED TIME</span>
+            <span id="fin-time" class="f-val mono">00:00.0</span>
+          </div>
+          <div class="f-stat">
+            <span class="spec-k">AVERAGE SPEED</span>
+            <span id="fin-avg" class="f-val mono">0 km/h</span>
+          </div>
+          <div class="f-stat">
+            <span class="spec-k">TOP SPEED</span>
+            <span id="fin-top" class="f-val mono">0 km/h</span>
+          </div>
+          <div class="f-stat">
+            <span class="spec-k">NEAR MISSES</span>
+            <span id="fin-nearmiss" class="f-val mono">0</span>
+          </div>
+          <div class="f-stat">
+            <span class="spec-k">INCIDENTS</span>
+            <span id="fin-crashes" class="f-val mono">0</span>
+          </div>
+          <div class="f-stat">
+            <span class="spec-k">VS PRINCE NOIR</span>
+            <span id="fin-delta" class="f-val mono">+0.0s</span>
+          </div>
+        </div>
+        <div class="story-links">
+          <a
+            class="story-link"
+            href="https://www.youtube.com/watch?v=bIXFsnB62To"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            ▶ Original 1989 Video (YouTube)
+          </a>
+          <a
+            class="story-link"
+            href="https://fr.wikipedia.org/wiki/Prince_noir_(motard)"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            📖 Read the Black Prince Story
+          </a>
+        </div>
+        <button id="btn-restart" class="btn-primary">RIDE AGAIN</button>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

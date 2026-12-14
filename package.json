@@ -1,0 +1,22 @@
+{
+  "name": "paris-black-prince",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "build:public": "tsc && vite build --mode public && node scripts/verify-no-secrets.mjs",
+    "preview": "vite preview",
+    "fetch-osm": "node scripts/fetch-osm.mjs"
+  },
+  "dependencies": {
+    "3d-tiles-renderer": "^0.5.4",
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.172.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0"
+  }
+}
