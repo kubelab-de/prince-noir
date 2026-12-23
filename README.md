@@ -10,7 +10,9 @@ You can play it directly in the browser via GitHub Pages: **https://kubelab-de.g
 
 The track is built from real [OpenStreetMap](https://www.openstreetmap.org/) geometry covering the full 34.97 km clockwise loop starting and finishing at Porte de Vincennes, with all 37 Portes, the Seine crossings (Pont Amont and Pont Aval), and the tunnels along the ring — including the one running directly underneath the Parc des Princes stadium.
 
-Out of the box the game runs completely offline using baked OSM road/building data, a stitched aerial orthophoto of Paris, and Three.js procedural/photographic textures. It is not Google Earth, obviously, so if you want the real photographed Paris buildings you can paste your own Google Maps Platform API key (with the Map Tiles API enabled) into the start screen to switch to Google Photorealistic 3D Tiles. The key is only stored in your browser's `localStorage` and never sent anywhere else.
+Out of the box the game runs completely offline using baked OSM road/building data, a stitched aerial orthophoto of Paris, and Three.js procedural/photographic textures. It is not Google Earth, obviously, so there is also an input field on the start screen to switch to Google Photorealistic 3D Tiles using your own Google Maps Platform API key (with the Map Tiles API enabled; stored only in your browser's `localStorage`).
+
+In practice, pasting an API key into the hosted GitHub Pages version will probably fail with a `403` unless you specifically configure your key's Website/HTTP referrer restrictions in Google Cloud to allow `https://kubelab-de.github.io/*` (IP-restricted keys won't work from the browser at all). If you want to try the Google 3D Tiles mode, running the project locally with your key in `.env.local` is usually the easier route.
 
 ## Controls
 
