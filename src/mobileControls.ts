@@ -300,18 +300,19 @@ export class MobileControls {
   };
 
   private applyTiltDegrees(tiltDeg: number): void {
-    const deadzoneDeg = 1.5;
-    const maxTiltDeg = 14.0;
+    const deadzoneDeg = 1.6;
+    const maxTiltDeg = 17.5;
 
     let targetAxis = 0;
     if (Math.abs(tiltDeg) > deadzoneDeg) {
       const sign = Math.sign(tiltDeg);
       const norm = Math.min(1, (Math.abs(tiltDeg) - deadzoneDeg) / (maxTiltDeg - deadzoneDeg));
-      targetAxis = sign * Math.pow(norm, 0.92);
+      // Balanced progressive curve: crisp response on small wrist tilts, full lean at 17.5°
+      targetAxis = sign * Math.pow(norm, 1.2);
     }
 
-    // Responsive smoothing that filters hand vibration without sluggish delay
-    this.tiltSmoothAxis += (targetAxis - this.tiltSmoothAxis) * 0.48;
+    // Filter hand jitter while keeping lean transitions snappy
+    this.tiltSmoothAxis += (targetAxis - this.tiltSmoothAxis) * 0.38;
   }
 
   private getScreenAngle(): number {

@@ -280,11 +280,17 @@ export function createBarrierTexture(): THREE.CanvasTexture {
 export function createTunnelWallTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(512, 512);
 
-  ctx.fillStyle = '#bdbeb6';
-  ctx.fillRect(0, 0, 512, 512);
+  // Warm 1989 Paris Périphérique sodium-lit ceramic tile base (golden-amber top -> deep orange-red lower wall)
+  const wallWash = ctx.createLinearGradient(0, 0, 0, 380);
+  wallWash.addColorStop(0.0, '#ffbf47');   // Bright golden-yellow sodium cove spill near ceiling
+  wallWash.addColorStop(0.24, '#e07a24');  // Saturated warm sodium orange
+  wallWash.addColorStop(0.62, '#a83c18');  // Rich burnt orange-red mid-wall bounce
+  wallWash.addColorStop(1.0, '#5c1d10');   // Deep warm reddish shadow near barrier
+  ctx.fillStyle = wallWash;
+  ctx.fillRect(0, 0, 512, 380);
 
-  // Ceramic wall tile grid
-  ctx.strokeStyle = 'rgba(65, 67, 62, 0.42)';
+  // Ceramic tunnel tile grid (classic 1970s/80s Paris Périphérique rectangular tiles)
+  ctx.strokeStyle = 'rgba(42, 14, 6, 0.42)';
   ctx.lineWidth = 2;
   for (let y = 0; y < 376; y += 22) {
     ctx.beginPath();
@@ -299,57 +305,98 @@ export function createTunnelWallTexture(): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  // Grime & exhaust band
-  const soot = ctx.createLinearGradient(0, 110, 0, 380);
-  soot.addColorStop(0, 'rgba(18,18,20,0.08)');
-  soot.addColorStop(0.55, 'rgba(16,16,18,0.52)');
-  soot.addColorStop(1, 'rgba(12,12,15,0.72)');
+  // Subtle exhaust soot streaks (warm dark brown, never cold grey)
+  const soot = ctx.createLinearGradient(0, 130, 0, 380);
+  soot.addColorStop(0, 'rgba(35, 10, 4, 0.05)');
+  soot.addColorStop(0.6, 'rgba(30, 9, 4, 0.36)');
+  soot.addColorStop(1, 'rgba(22, 7, 4, 0.58)');
   ctx.fillStyle = soot;
-  ctx.fillRect(0, 110, 512, 270);
+  ctx.fillRect(0, 130, 512, 250);
 
-  // Concrete Jersey wall base
-  ctx.fillStyle = '#5c5f62';
+  // Overhead sodium light cone scallops along top of wall (matches ceiling fixture spacing)
+  for (const lx of [128, 384]) {
+    const cone = ctx.createRadialGradient(lx, 12, 10, lx, 60, 155);
+    cone.addColorStop(0, 'rgba(255, 232, 120, 0.65)');
+    cone.addColorStop(0.45, 'rgba(255, 136, 24, 0.28)');
+    cone.addColorStop(1, 'rgba(255, 60, 10, 0)');
+    ctx.fillStyle = cone;
+    ctx.fillRect(0, 0, 512, 240);
+  }
+
+  // Concrete Jersey wall base bathed in warm red-orange reflection
+  ctx.fillStyle = '#472116';
   ctx.fillRect(0, 376, 512, 136);
-  ctx.fillStyle = '#2d2f33';
+  ctx.fillStyle = '#240f0a';
   ctx.fillRect(0, 372, 512, 9);
 
-  // Green emergency exit sign + subtle amber wall reflector
-  ctx.fillStyle = '#1b8a49';
-  ctx.fillRect(216, 218, 52, 28);
-  ctx.fillStyle = '#f2fff5';
-  ctx.fillRect(228, 226, 28, 12);
+  // Glowing red-orange safety wall beacon + amber/red roadside reflectors
+  const redGlow = ctx.createRadialGradient(242, 232, 4, 242, 232, 46);
+  redGlow.addColorStop(0, 'rgba(255, 65, 25, 0.95)');
+  redGlow.addColorStop(0.45, 'rgba(255, 35, 10, 0.42)');
+  redGlow.addColorStop(1, 'rgba(255, 20, 0, 0)');
+  ctx.fillStyle = redGlow;
+  ctx.fillRect(190, 180, 104, 104);
+  ctx.fillStyle = '#ff4018';
+  ctx.fillRect(228, 224, 28, 16);
+  ctx.fillStyle = '#ffd296';
+  ctx.fillRect(234, 228, 16, 8);
 
-  ctx.fillStyle = '#ff9914';
-  ctx.fillRect(64, 344, 18, 12);
-  ctx.fillRect(420, 344, 18, 12);
+  // Bright yellow-amber / red-orange wall reflectors along the lower rail
+  for (const rx of [64, 420]) {
+    const refGlow = ctx.createRadialGradient(rx + 9, 348, 2, rx + 9, 348, 28);
+    refGlow.addColorStop(0, 'rgba(255, 200, 45, 0.9)');
+    refGlow.addColorStop(0.5, 'rgba(255, 90, 15, 0.35)');
+    refGlow.addColorStop(1, 'rgba(255, 50, 0, 0)');
+    ctx.fillStyle = refGlow;
+    ctx.fillRect(rx - 20, 320, 58, 56);
+    ctx.fillStyle = '#ffbe26';
+    ctx.fillRect(rx, 342, 18, 12);
+  }
 
   return finalizeTexture(c, 1, 1, true);
 }
 
 /**
- * Tunnel ceiling with ribbed concrete + glowing warm sodium light strips.
+ * Dark soot-stained poured-concrete tunnel ceiling texture (real 3D sodium fixtures are mounted below it).
  */
 export function createTunnelCeilingTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(512, 512);
-  ctx.fillStyle = '#202226';
+  const rand = seededRand(8919);
+
+  // Dark diesel-soot concrete base (stays realistically dark between ceiling lamps!)
+  ctx.fillStyle = '#181615';
   ctx.fillRect(0, 0, 512, 512);
 
-  ctx.fillStyle = '#15171a';
+  // Subtle poured-concrete board-formwork variation & exhaust grime streaks
+  for (let i = 0; i < 600; i++) {
+    const x = rand() * 512;
+    const y = rand() * 512;
+    const w = 12 + rand() * 48;
+    const h = 3 + rand() * 14;
+    const v = 16 + Math.floor(rand() * 20);
+    ctx.fillStyle = `rgba(${v + 4}, ${v + 1}, ${v}, 0.25)`;
+    ctx.fillRect(x, y, w, h);
+  }
+
+  // Dark longitudinal cable trays & expansion joints
+  ctx.fillStyle = 'rgba(8, 7, 7, 0.65)';
   for (let y = 0; y < 512; y += 64) {
-    ctx.fillRect(0, y, 512, 14);
+    ctx.fillRect(0, y, 512, 5);
   }
+  ctx.fillRect(248, 0, 16, 512);
 
-  for (const lx of [140, 372]) {
-    const glow = ctx.createLinearGradient(lx - 54, 0, lx + 54, 0);
-    glow.addColorStop(0, 'rgba(255, 190, 100, 0)');
-    glow.addColorStop(0.5, 'rgba(255, 205, 125, 0.44)');
-    glow.addColorStop(1, 'rgba(255, 190, 100, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(lx - 54, 24, 108, 230);
+  // Very subtle warm sodium cove bounce only along the extreme outer edges
+  const leftSpill = ctx.createLinearGradient(0, 0, 120, 0);
+  leftSpill.addColorStop(0, 'rgba(255, 130, 28, 0.22)');
+  leftSpill.addColorStop(1, 'rgba(255, 130, 28, 0)');
+  ctx.fillStyle = leftSpill;
+  ctx.fillRect(0, 0, 120, 512);
 
-    ctx.fillStyle = '#fff0cb';
-    ctx.fillRect(lx - 10, 52, 20, 176);
-  }
+  const rightSpill = ctx.createLinearGradient(512, 0, 392, 0);
+  rightSpill.addColorStop(0, 'rgba(255, 130, 28, 0.22)');
+  rightSpill.addColorStop(1, 'rgba(255, 130, 28, 0)');
+  ctx.fillStyle = rightSpill;
+  ctx.fillRect(392, 0, 120, 512);
 
   return finalizeTexture(c, 1, 1, true);
 }

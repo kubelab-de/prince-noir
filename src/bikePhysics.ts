@@ -34,7 +34,9 @@ export class BikePhysics {
   public leanAngle = 0;      // radians (+ = leaning right)
   public pitchAngle = 0;     // radians (+ = nose up under hard throttle, - = nose dive braking)
   public tuckAmount = 0;     // 0..1 smooth aero tuck
-  public steerSmooth = 0;    // -1..1
+  public steerSmooth = 0;    // -1..1 progressive steering input
+  public throttleSmooth = 0; // 0..1 progressive throttle roll-on
+  public brakeSmooth = 0;    // 0..1 progressive brake squeeze
 
   // Crash / recovery timer & quickshifter telemetry events
   public crashTimer = 0;
@@ -62,6 +64,8 @@ export class BikePhysics {
     this.pitchAngle = 0;
     this.tuckAmount = 0;
     this.steerSmooth = 0;
+    this.throttleSmooth = 0;
+    this.brakeSmooth = 0;
     this.crashTimer = 0;
     this.invulnTimer = 0;
     this.topSpeedKmh = 0;
@@ -93,9 +97,18 @@ export class BikePhysics {
     const wantTuck = input.tuck ? 1 : 0;
     this.tuckAmount += (wantTuck - this.tuckAmount) * Math.min(1, dt * 7);
 
-    // --- Longitudinal Forces (1989 Suzuki GSX-R 1100: 1127cc / 145ch -> ~276 km/h upright, ~298 km/h tucked!) ---
-    const throttleVal = input.throttle && this.crashTimer <= 0.3 ? 1 : 0;
-    const brakeVal = input.brake ? 1 : 0;
+    // --- Longitudinal Forces (1989 Suzuki GSX-R 1100: progressive throttle roll-on & brake squeeze) ---
+    const wantThrottle = input.throttle && this.crashTimer <= 0.3 ? 1 : 0;
+    const wantBrake = input.brake ? 1 : 0;
+
+    // Smooth roll-on (prevents binary jerk on short taps) with crisp release
+    const thrRate = wantThrottle > this.throttleSmooth ? 4.2 : 9.0;
+    this.throttleSmooth += (wantThrottle - this.throttleSmooth) * Math.min(1, dt * thrRate);
+    const brkRate = wantBrake > this.brakeSmooth ? 4.8 : 10.0;
+    this.brakeSmooth += (wantBrake - this.brakeSmooth) * Math.min(1, dt * brkRate);
+
+    const throttleVal = this.throttleSmooth;
+    const brakeVal = this.brakeSmooth;
 
     const dragCoeff = 0.00141 * (1 - this.tuckAmount * 0.16);
     const aeroDrag = dragCoeff * this.speed * this.speed;
@@ -107,7 +120,7 @@ export class BikePhysics {
     const brakeDecel = brakeVal * 26.0;
 
     let accel = driveAccel - brakeDecel - aeroDrag - rollingDrag;
-    if (!throttleVal && !brakeVal) {
+    if (throttleVal < 0.05 && brakeVal < 0.05) {
       accel -= 2.0;
     }
 
@@ -131,25 +144,45 @@ export class BikePhysics {
     const gearCeil = this.gearTopKmh[this.gear - 1];
     const targetRpm = Math.max(
       1280,
-      Math.min(11600, (curKmh / gearCeil) * 11400 + (throttleVal ? 260 : -180))
+      Math.min(11600, (curKmh / gearCeil) * 11400 + (throttleVal > 0.1 ? 260 * throttleVal : -180))
     );
     this.rpm += (targetRpm - this.rpm) * Math.min(1, dt * (this.justUpshifted ? 24 : 13));
     this.onRevLimiter = this.rpm > 11250;
 
-    // --- True Free-Heading Motorcycle Steering (ZERO road-following / autosteering!) ---
+    // --- True Free-Heading Motorcycle Steering (Progressive Precision, ZERO Autosteering!) ---
     const digitalSteer = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     const analogSteer = Math.max(-1, Math.min(1, input.steerAxis ?? 0));
-    const rawSteer = digitalSteer !== 0 ? digitalSteer : analogSteer;
-    this.steerSmooth += (rawSteer - this.steerSmooth) * Math.min(1, dt * 10.5);
+
+    if (digitalSteer !== 0) {
+      // Digital key / touch button: progressive ramp-in so quick taps give fine micro-adjustments
+      // while holding leans crisply into corners (no all-or-nothing snap!).
+      const reversing = Math.sign(this.steerSmooth) !== 0 && Math.sign(this.steerSmooth) !== digitalSteer;
+      const rampSpeed = reversing ? 5.8 : 3.15; // ~0.32s from neutral to full lock; fast counter-steer
+      const step = digitalSteer * rampSpeed * dt;
+      this.steerSmooth = Math.max(-1, Math.min(1, this.steerSmooth + step));
+    } else if (Math.abs(analogSteer) > 0.001) {
+      // Analog mobile tilt steering: follow crisply without digital ramp delay
+      this.steerSmooth += (analogSteer - this.steerSmooth) * Math.min(1, dt * 10.5);
+    } else {
+      // Crisp return to upright neutral when released so bike stops turning immediately
+      const decay = 8.2 * dt;
+      if (Math.abs(this.steerSmooth) <= decay) {
+        this.steerSmooth = 0;
+      } else {
+        this.steerSmooth -= Math.sign(this.steerSmooth) * decay;
+      }
+    }
 
     const speedFactor = Math.min(1, this.speed / 10);
     const speedNorm = Math.min(1, this.speed / 80);
 
+    // Progressive steering curve: responsive right off center with full carving authority at max lean
+    const sAbs = Math.abs(this.steerSmooth);
+    const shapedSteer = Math.sign(this.steerSmooth) * (0.48 * sAbs + 0.52 * sAbs * sAbs);
+
     // Bike's real world yaw rate from player lean/steering (+ = turning right, - = turning left)
-    // Tuned so 98% of Périphérique curves can be carved at 250 km/h when actively leaning,
-    // while tightest 95m bends demand braking & heavy lean — and hands-off goes STRAIGHT!
-    const maxTurnRate = (0.92 - speedNorm * 0.28) * speedFactor;
-    const bikeYawRate = this.steerSmooth * maxTurnRate;
+    const maxTurnRate = (0.88 - speedNorm * 0.28) * speedFactor;
+    const bikeYawRate = shapedSteer * maxTurnRate;
 
     // Advance along OSM road using the bike's true world velocity vector (cos/sin of headingOffset)
     const ds = this.speed * Math.cos(this.headingOffset) * dt;
@@ -157,9 +190,6 @@ export class BikePhysics {
     this.lateral += this.lateralVel * dt;
 
     // Road bends beneath the bike without dragging the bike's heading!
-    // In TrackSpline, roadCurvature < 0 when road curves RIGHT, > 0 when road curves LEFT.
-    // So when bikeYawRate == 0 on a right-hand bend (roadCurvature < 0), headingOffset becomes
-    // negative (bike keeps going straight -> heads toward the outside left concrete barrier!).
     const roadYawDelta = ds * roadCurvature;
     this.headingOffset += bikeYawRate * dt + roadYawDelta;
 
@@ -183,12 +213,12 @@ export class BikePhysics {
       this.speed *= 1 - 0.75 * dt;
     }
 
-    // Roll/lean strictly driven by player steering (zero uncommanded wobble!)
+    // Roll/lean strictly driven by player steering (smooth & proportional to shaped lean!)
     const targetLean = Math.max(
-      -0.54,
-      Math.min(0.54, this.steerSmooth * 0.46 * speedFactor)
+      -0.52,
+      Math.min(0.52, this.steerSmooth * 0.44 * speedFactor)
     );
-    this.leanAngle += (targetLean - this.leanAngle) * Math.min(1, dt * 9.0);
+    this.leanAngle += (targetLean - this.leanAngle) * Math.min(1, dt * 8.0);
 
     // Pitch: front fork extends slightly on hard acceleration, dives on braking
     const targetPitch = Math.max(-0.075, Math.min(0.055, accel * 0.0045));

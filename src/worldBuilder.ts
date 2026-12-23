@@ -6,9 +6,9 @@ import {
   createBarrierTexture,
   createFacadeMaps,
   createGantrySignTexture,
+  createLightGlowTexture,
   createMansardRoofTexture,
   createTunnelCeilingTexture,
-  createTunnelWallTexture,
 } from './textures';
 
 export interface BuiltWorld {
@@ -115,7 +115,7 @@ export function buildParisWorld(
   buildMotorway(scene, spline);
 
   // --- 4. Real OSM Tunnels (Parc des Princes, Auteuil, Porte Maillot, Bagnolet, etc.) ---
-  buildTunnels(scene, spline);
+  buildTunnels(scene, spline, texLoader);
 
   // --- 5. Authentic French Motorway Gantries at Real OSM Portes + Median Streetlights ---
   buildGantries(scene, spline, data);
@@ -138,7 +138,15 @@ export function buildParisWorld(
 
   let tunnelBlend = 0;
   const outdoorFogColor = new THREE.Color(0xcbc2ae);
-  const tunnelFogColor = new THREE.Color(0x181614);
+  const tunnelFogColor = new THREE.Color(0x130a06); // Deep dark warm-umber tunnel depth (high contrast for sodium/red lights!)
+  const outdoorHemiSky = new THREE.Color(0xdbe8ff);
+  const tunnelHemiSky = new THREE.Color(0xffb83c); // Warm golden-yellow overhead sodium spill
+  const outdoorHemiGround = new THREE.Color(0x5c5346);
+  const tunnelHemiGround = new THREE.Color(0x4a1608); // Subtle dark red-amber tarmac bounce
+  const outdoorAmbient = new THREE.Color(0xffeedd);
+  const tunnelAmbient = new THREE.Color(0x7d3214); // Low moody warm shadow fill (keeps ceiling dark & realistic!)
+  const outdoorSun = new THREE.Color(0xfff0d4);
+  const tunnelSun = new THREE.Color(0xff9220);
 
   const updateEnvironment = (
     timeSec: number,
@@ -161,15 +169,22 @@ export function buildParisWorld(
     const target = inTunnel ? 1 : 0;
     tunnelBlend += (target - tunnelBlend) * Math.min(1, dt * 6.5);
 
-    sunLight.intensity = THREE.MathUtils.lerp(2.25, 0.16, tunnelBlend);
-    hemiLight.intensity = THREE.MathUtils.lerp(0.78, 0.34, tunnelBlend);
-    ambientLight.intensity = THREE.MathUtils.lerp(0.25, 0.58, tunnelBlend);
-    scene.environmentIntensity = THREE.MathUtils.lerp(0.85, 0.25, tunnelBlend);
+    sunLight.intensity = THREE.MathUtils.lerp(2.25, 0.06, tunnelBlend);
+    sunLight.color.copy(outdoorSun).lerp(tunnelSun, tunnelBlend);
+
+    hemiLight.intensity = THREE.MathUtils.lerp(0.78, 0.56, tunnelBlend);
+    hemiLight.color.copy(outdoorHemiSky).lerp(tunnelHemiSky, tunnelBlend);
+    hemiLight.groundColor.copy(outdoorHemiGround).lerp(tunnelHemiGround, tunnelBlend);
+
+    ambientLight.intensity = THREE.MathUtils.lerp(0.25, 0.28, tunnelBlend);
+    ambientLight.color.copy(outdoorAmbient).lerp(tunnelAmbient, tunnelBlend);
+
+    scene.environmentIntensity = THREE.MathUtils.lerp(0.85, 0.14, tunnelBlend);
     fog.color.copy(outdoorFogColor).lerp(tunnelFogColor, tunnelBlend);
     if (scene.background instanceof THREE.Color) {
       scene.background.copy(fog.color);
     }
-    fog.density = THREE.MathUtils.lerp(0.00048, 0.0022, tunnelBlend);
+    fog.density = THREE.MathUtils.lerp(0.00048, 0.0017, tunnelBlend);
   };
 
   return {
@@ -401,6 +416,7 @@ function buildMotorway(scene: THREE.Scene, spline: TrackSpline): void {
   const pierMat = new THREE.MeshStandardMaterial({ color: 0x767874, roughness: 0.9 });
   const pierMatrices: THREE.Matrix4[] = [];
   const dummy = new THREE.Object3D();
+  dummy.rotation.order = 'YXZ';
 
   for (let i = 0; i < n; i += 9) {
     if (samples[i].bridge !== 1 || samples[i].y < 2.2) continue;
@@ -426,9 +442,17 @@ function buildMotorway(scene: THREE.Scene, spline: TrackSpline): void {
 }
 
 /**
- * Enclosed Parisian motorway tunnels for every real OSM `tunnel=1` span.
+ * Photorealistic 1989 Paris Boulevard Périphérique tunnels for every real OSM `tunnel=1` span:
+ * - Upright photographic glazed ceramic tile + diesel soot + concrete Jersey barrier walls
+ * - Dark soot-stained concrete ceiling + 3D transverse structural ceiling beams
+ * - 3D glowing golden-yellow sodium-vapor luminaire bars + additive orange-red optical bloom halos
+ * - 3D red tunnel safety wall beacons + warm amber light pools on the dark tunnel asphalt
  */
-function buildTunnels(scene: THREE.Scene, spline: TrackSpline): void {
+function buildTunnels(
+  scene: THREE.Scene,
+  spline: TrackSpline,
+  texLoader: THREE.TextureLoader
+): void {
   const samples = spline.samples;
   const n = samples.length;
 
@@ -444,75 +468,94 @@ function buildTunnels(scene: THREE.Scene, spline: TrackSpline): void {
   }
   if (spans.length === 0) return;
 
-  const wallTex = createTunnelWallTexture();
+  // Photorealistic 1980s Paris Périphérique tunnel wall (ceramic tiles, exhaust grime, concrete curb)
+  const wallTex = texLoader.load('./textures/tunnel-wall.jpg');
+  wallTex.colorSpace = THREE.SRGBColorSpace;
+  wallTex.wrapS = THREE.RepeatWrapping;
+  wallTex.wrapT = THREE.ClampToEdgeWrapping;
+  wallTex.anisotropy = 8;
+
   const ceilTex = createTunnelCeilingTexture();
 
+  // NON-emissive realistic glazed ceramic wall — lit strictly by real sodium lights & bike headlight!
   const wallMat = new THREE.MeshStandardMaterial({
     map: wallTex,
-    roughness: 0.58,
+    roughness: 0.48,
     metalness: 0.08,
     side: THREE.DoubleSide,
   });
 
+  // Dark soot-stained matte concrete ceiling (zero fake orange paint!)
   const ceilMat = new THREE.MeshStandardMaterial({
     map: ceilTex,
-    emissive: new THREE.Color(0xffca80),
-    emissiveMap: ceilTex,
-    emissiveIntensity: 0.9,
-    roughness: 0.7,
+    roughness: 0.88,
+    metalness: 0.04,
     side: THREE.DoubleSide,
   });
 
-  const roofDeckMat = new THREE.MeshStandardMaterial({
+  const roofDeckMat = new THREE.MeshLambertMaterial({
     color: 0x5d6166,
-    roughness: 0.9,
   });
 
   const portalMat = new THREE.MeshStandardMaterial({
-    color: 0x45494e,
-    roughness: 0.85,
+    color: 0x3b3d40,
+    roughness: 0.88,
   });
 
   const TUNNEL_H = 5.65;
   const LEFT_X = -8.4;
   const RIGHT_X = 8.4;
 
+  // Collect 3D architectural instance transforms across all tunnel spans
+  const ribMatrices: THREE.Matrix4[] = [];
+  const lampMatrices: THREE.Matrix4[] = [];
+  const haloMatrices: THREE.Matrix4[] = [];
+  const poolMatrices: THREE.Matrix4[] = [];
+  const redBeaconMatrices: THREE.Matrix4[] = [];
+  const redHaloMatrices: THREE.Matrix4[] = [];
+
+  const dummy = new THREE.Object3D();
+  dummy.rotation.order = 'YXZ';
+
   for (const [i0, i1] of spans) {
     const count = i1 - i0 + 1;
     const frames: TrackFrame[] = [];
     for (let i = i0; i <= i1; i++) frames.push(spline.getFrameAt(samples[i].s));
 
-    const makeStrip = (
-      x0: number,
-      y0: number,
-      x1: number,
-      y1: number,
-      vStep: number
-    ): THREE.BufferGeometry => {
+    // Upright wall strip: u = distance along tunnel (6.2m per square photo tile), v = 0 bottom curb -> 1 top cove
+    const makeWallStrip = (xOff: number, faceInwardRight: boolean): THREE.BufferGeometry => {
       const pos = new Float32Array(count * 2 * 3);
       const uv = new Float32Array(count * 2 * 2);
       const idx: number[] = [];
 
       for (let k = 0; k < count; k++) {
         const f = frames[k];
-        const v = (samples[i0 + k].s - samples[i0].s) / vStep;
+        const uAlong = (samples[i0 + k].s - samples[i0].s) / 6.2;
         const pi = k * 6;
-        pos[pi] = f.position.x + f.right.x * x0;
-        pos[pi + 1] = f.position.y + y0;
-        pos[pi + 2] = f.position.z + f.right.z * x0;
-        pos[pi + 3] = f.position.x + f.right.x * x1;
-        pos[pi + 4] = f.position.y + y1;
-        pos[pi + 5] = f.position.z + f.right.z * x1;
+        // Bottom vertex (y = 0 -> v = 0, concrete Jersey curb)
+        pos[pi] = f.position.x + f.right.x * xOff;
+        pos[pi + 1] = f.position.y;
+        pos[pi + 2] = f.position.z + f.right.z * xOff;
+        // Top vertex (y = TUNNEL_H -> v = 1, dark concrete ceiling cove)
+        pos[pi + 3] = f.position.x + f.right.x * xOff;
+        pos[pi + 4] = f.position.y + TUNNEL_H;
+        pos[pi + 5] = f.position.z + f.right.z * xOff;
 
         const ui = k * 4;
-        uv[ui] = 0;
-        uv[ui + 1] = v;
-        uv[ui + 2] = 1;
-        uv[ui + 3] = v;
+        uv[ui] = uAlong;
+        uv[ui + 1] = 0;
+        uv[ui + 2] = uAlong;
+        uv[ui + 3] = 1;
 
         if (k < count - 1) {
           const a = k * 2;
-          idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+          if (faceInwardRight) {
+            // Left wall: normal points +right (into tunnel)
+            idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+          } else {
+            // Right wall: normal points -right (into tunnel)
+            idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+          }
         }
       }
 
@@ -524,23 +567,222 @@ function buildTunnels(scene: THREE.Scene, spline: TrackSpline): void {
       return g;
     };
 
-    scene.add(new THREE.Mesh(makeStrip(LEFT_X, TUNNEL_H, LEFT_X, 0, 10), wallMat));
-    scene.add(new THREE.Mesh(makeStrip(RIGHT_X, 0, RIGHT_X, TUNNEL_H, 10), wallMat));
-    scene.add(new THREE.Mesh(makeStrip(RIGHT_X, TUNNEL_H, LEFT_X, TUNNEL_H, 14), ceilMat));
-    scene.add(new THREE.Mesh(makeStrip(OPP_OFFSET - 9.0, TUNNEL_H + 0.7, RIGHT_X + 0.6, TUNNEL_H + 0.7, 20), roofDeckMat));
+    const makeHorizontalStrip = (
+      x0: number,
+      x1: number,
+      yOff: number,
+      vStep: number,
+      faceDown: boolean
+    ): THREE.BufferGeometry => {
+      const pos = new Float32Array(count * 2 * 3);
+      const uv = new Float32Array(count * 2 * 2);
+      const idx: number[] = [];
 
+      for (let k = 0; k < count; k++) {
+        const f = frames[k];
+        const v = (samples[i0 + k].s - samples[i0].s) / vStep;
+        const pi = k * 6;
+        pos[pi] = f.position.x + f.right.x * x0;
+        pos[pi + 1] = f.position.y + yOff;
+        pos[pi + 2] = f.position.z + f.right.z * x0;
+        pos[pi + 3] = f.position.x + f.right.x * x1;
+        pos[pi + 4] = f.position.y + yOff;
+        pos[pi + 5] = f.position.z + f.right.z * x1;
+
+        const ui = k * 4;
+        uv[ui] = 0;
+        uv[ui + 1] = v;
+        uv[ui + 2] = 1;
+        uv[ui + 3] = v;
+
+        if (k < count - 1) {
+          const a = k * 2;
+          if (faceDown) {
+            idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+          } else {
+            idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+          }
+        }
+      }
+
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      return g;
+    };
+
+    scene.add(new THREE.Mesh(makeWallStrip(LEFT_X, true), wallMat));
+    scene.add(new THREE.Mesh(makeWallStrip(RIGHT_X, false), wallMat));
+    scene.add(new THREE.Mesh(makeHorizontalStrip(LEFT_X, RIGHT_X, TUNNEL_H, 14, true), ceilMat));
+    scene.add(
+      new THREE.Mesh(
+        makeHorizontalStrip(OPP_OFFSET - 9.0, RIGHT_X + 0.6, TUNNEL_H + 0.7, 20, false),
+        roofDeckMat
+      )
+    );
+
+    // Concrete tunnel entrance & exit portals
     for (const edgeIdx of [0, count - 1]) {
       const f = frames[edgeIdx];
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(36, 1.5, 1.8), portalMat);
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(36, 1.6, 2.0), portalMat);
       beam.position.set(
         f.position.x + f.right.x * -8.5,
-        f.position.y + TUNNEL_H + 0.3,
+        f.position.y + TUNNEL_H + 0.35,
         f.position.z + f.right.z * -8.5
       );
       beam.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
       scene.add(beam);
     }
+
+    // Place 3D ceiling structural ribs, twin sodium-vapor luminaires, optical halos, road pools & red beacons
+    const sStart = samples[i0].s + 7;
+    const sEnd = samples[i1].s - 7;
+    let fixtureIdx = 0;
+
+    for (let s = sStart; s <= sEnd; s += 14) {
+      const f = spline.getFrameAt(s);
+      const yaw = Math.atan2(f.tangent.x, f.tangent.z);
+
+      // 1. Transverse concrete ceiling beam
+      dummy.position.set(f.position.x, f.position.y + TUNNEL_H - 0.16, f.position.z);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      ribMatrices.push(dummy.matrix.clone());
+
+      // 2. Twin upper-cove sodium-vapor light fixtures + warm yellow/orange-red bloom halos + tarmac pools
+      for (const side of [-1, 1]) {
+        const lx = side * 7.45;
+        const ly = TUNNEL_H - 0.34;
+        const wx = f.position.x + f.right.x * lx;
+        const wy = f.position.y + ly;
+        const wz = f.position.z + f.right.z * lx;
+
+        // Crisp glowing yellow-amber sodium tube bar angled inward at 35°
+        dummy.position.set(wx, wy, wz);
+        dummy.rotation.set(0, yaw, side * 0.55);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        lampMatrices.push(dummy.matrix.clone());
+
+        // Soft additive yellow-to-red-orange lens bloom facing oncoming rider
+        dummy.position.set(wx - f.right.x * side * 0.12, wy - 0.08, wz - f.right.z * side * 0.12);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        haloMatrices.push(dummy.matrix.clone());
+
+        // Subtle warm golden-amber pool projected onto the dark tunnel tarmac below
+        const px = f.position.x + f.right.x * (side * 4.5);
+        const pz = f.position.z + f.right.z * (side * 4.5);
+        dummy.position.set(px, f.position.y + 0.045, pz);
+        dummy.rotation.set(-Math.PI / 2, yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        poolMatrices.push(dummy.matrix.clone());
+      }
+
+      // 3. Red tunnel safety wall beacons every 42m (every 3rd bay) on both ceramic walls
+      if (fixtureIdx % 3 === 1) {
+        for (const side of [-1, 1]) {
+          const rx = side * 8.22;
+          const ry = 2.65;
+          const bx = f.position.x + f.right.x * rx;
+          const by = f.position.y + ry;
+          const bz = f.position.z + f.right.z * rx;
+
+          dummy.position.set(bx, by, bz);
+          dummy.rotation.set(0, yaw, 0);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          redBeaconMatrices.push(dummy.matrix.clone());
+
+          dummy.position.set(bx - f.right.x * side * 0.16, by, bz - f.right.z * side * 0.16);
+          dummy.rotation.set(0, yaw, 0);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          redHaloMatrices.push(dummy.matrix.clone());
+        }
+      }
+
+      fixtureIdx++;
+    }
   }
+
+  // Upload all 3D tunnel fixtures as ultra-fast InstancedMeshes (6 tiny draw calls for the whole 35 km ring!)
+  const addInstances = (
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    mats: THREE.Matrix4[]
+  ) => {
+    if (mats.length === 0) return;
+    const im = new THREE.InstancedMesh(geo, mat, mats.length);
+    for (let i = 0; i < mats.length; i++) im.setMatrixAt(i, mats[i]);
+    im.instanceMatrix.needsUpdate = true;
+    im.frustumCulled = false;
+    scene.add(im);
+  };
+
+  addInstances(
+    new THREE.BoxGeometry(17.1, 0.36, 0.55),
+    new THREE.MeshLambertMaterial({ color: 0x1a1817 }),
+    ribMatrices
+  );
+
+  addInstances(
+    new THREE.BoxGeometry(0.24, 0.12, 2.35),
+    new THREE.MeshBasicMaterial({ color: 0xffe57f }),
+    lampMatrices
+  );
+
+  const sodiumHaloTex = createLightGlowTexture('#ffe278', 'rgba(255, 76, 12, 0.52)');
+  addInstances(
+    new THREE.PlaneGeometry(4.6, 3.6),
+    new THREE.MeshBasicMaterial({
+      map: sodiumHaloTex,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+    haloMatrices
+  );
+
+  const tarmacPoolTex = createLightGlowTexture('#ffaa38', 'rgba(255, 62, 10, 0.35)');
+  addInstances(
+    new THREE.PlaneGeometry(6.8, 11.5),
+    new THREE.MeshBasicMaterial({
+      map: tarmacPoolTex,
+      transparent: true,
+      opacity: 0.22,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+    poolMatrices
+  );
+
+  addInstances(
+    new THREE.BoxGeometry(0.14, 0.32, 0.65),
+    new THREE.MeshBasicMaterial({ color: 0xff2e14 }),
+    redBeaconMatrices
+  );
+
+  const redHaloTex = createLightGlowTexture('#ff441c', 'rgba(210, 14, 6, 0.45)');
+  addInstances(
+    new THREE.PlaneGeometry(2.6, 2.6),
+    new THREE.MeshBasicMaterial({
+      map: redHaloTex,
+      transparent: true,
+      opacity: 0.7,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+    redHaloMatrices
+  );
 }
 
 function buildGantries(scene: THREE.Scene, spline: TrackSpline, data: OsmWorldData): void {
@@ -594,6 +836,7 @@ function buildStreetlights(scene: THREE.Scene, spline: TrackSpline): void {
   const poleMatrices: THREE.Matrix4[] = [];
   const lampMatrices: THREE.Matrix4[] = [];
   const dummy = new THREE.Object3D();
+  dummy.rotation.order = 'YXZ';
 
   for (let s = 40; s < spline.totalLength - 40; s += 38) {
     const f = spline.getFrameAt(s);
@@ -738,6 +981,7 @@ function buildParksAndTrees(
 
   const treesInst = new THREE.InstancedMesh(treeGeo, treeMat, treePositions.length);
   const dummy = new THREE.Object3D();
+  dummy.rotation.order = 'YXZ';
   const tint = new THREE.Color();
 
   treePositions.forEach((tp, i) => {

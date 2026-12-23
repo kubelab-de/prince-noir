@@ -49,12 +49,16 @@ async function bootstrap(): Promise<void> {
   // Photorealistic 1989 Suzuki GSX-R 1100 cockpit overlay (zero windshield!)
   const cockpit = new BikeCockpit();
 
-  // Superbike headlight illuminating tunnel walls & tarmac ahead
-  const headlight = new THREE.SpotLight(0xfff1cc, 0, 110, Math.PI * 0.25, 0.55, 1.25);
+  // Authentic 1989 French selective-yellow superbike headlight + overhead red-amber tunnel sodium glow
+  const headlight = new THREE.SpotLight(0xffcf38, 0, 125, Math.PI * 0.28, 0.55, 1.2);
   headlight.position.set(0, -0.35, -0.6);
   headlight.target.position.set(0, -1.6, -34);
   camera.add(headlight);
   camera.add(headlight.target);
+
+  const tunnelSodiumLight = new THREE.PointLight(0xff7814, 0, 58, 1.35);
+  tunnelSodiumLight.position.set(0, 3.6, -10);
+  camera.add(tunnelSodiumLight);
 
   // --- Load Real Baked OpenStreetMap Full 35 km Paris Ring + Aerial Ortho Manifest ---
   const [res, orthoRes] = await Promise.all([
@@ -318,7 +322,7 @@ async function bootstrap(): Promise<void> {
       audio.update(dt, {
         rpm: physics.rpm,
         speedKmh: physics.speedKmh,
-        throttle: effectiveInput.throttle ? 1 : 0,
+        throttle: physics.throttleSmooth,
         tuck: physics.tuckAmount,
         inTunnel: frame.tunnel,
         onBridge: frame.bridge,
@@ -401,9 +405,13 @@ async function bootstrap(): Promise<void> {
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6);
     camera.updateProjectionMatrix();
 
-    // Turn on superbike headlight beam inside dark Parisian tunnels!
-    const targetLight = frame.tunnel ? 38 : 0;
+    // Turn on French yellow headlight & pulsing 14m-synced overhead sodium lamp inside Parisian tunnels!
+    const targetLight = frame.tunnel ? 46 : 0;
     headlight.intensity += (targetLight - headlight.intensity) * Math.min(1, dt * 8);
+    const lampPhase = 0.5 + 0.5 * Math.cos((physics.s / 14) * Math.PI * 2);
+    const lampPulse = 0.45 + 0.55 * lampPhase * lampPhase;
+    const targetSodium = frame.tunnel ? 54 * lampPulse : 0;
+    tunnelSodiumLight.intensity += (targetSodium - tunnelSodiumLight.intensity) * Math.min(1, dt * 14);
 
     cockpit.update(
       dt,
