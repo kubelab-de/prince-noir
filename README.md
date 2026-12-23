@@ -12,7 +12,7 @@ The track is built from real [OpenStreetMap](https://www.openstreetmap.org/) geo
 
 Out of the box the game runs completely offline using baked OSM road/building data, a stitched aerial orthophoto of Paris, and Three.js procedural/photographic textures. It is not Google Earth, obviously, so there is also an input field on the start screen to switch to Google Photorealistic 3D Tiles using your own Google Maps Platform API key (with the Map Tiles API enabled; stored only in your browser's `localStorage`).
 
-In practice, pasting an API key into the hosted GitHub Pages version will probably fail with a `403` unless you specifically configure your key's Website/HTTP referrer restrictions in Google Cloud to allow `https://kubelab-de.github.io/*` (IP-restricted keys won't work from the browser at all). If you want to try the Google 3D Tiles mode, running the project locally with your key in `.env.local` is usually the easier route.
+In practice, pasting an API key into the hosted GitHub Pages version will probably fail with a `403` unless you specifically configure your key's Website/HTTP referrer restrictions in Google Cloud to allow `https://kubelab-de.github.io/*` (IP-restricted keys won't work from the browser at all). On top of that, Google currently blocks Photorealistic 3D Tiles for standard EU/EEA Google Cloud billing accounts ([details](https://developers.google.com/maps/comms/eea/map-tiles)), so if you're in the EEA you'll get a `403` regardless of key settings. If you do have an eligible key and want to try the Google 3D Tiles mode, running the project locally with the key in `.env.local` is usually the easier route.
 
 ## Controls
 
